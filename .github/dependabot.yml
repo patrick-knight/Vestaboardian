@@ -1,0 +1,31 @@
+version: 2
+
+# Keep workflow actions and npm dependencies patched. Dependabot understands
+# SHA-pinned actions (the trailing "# vX.Y.Z" comment) and will update both
+# the pin and the comment in the same PR.
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+    groups:
+      dev-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

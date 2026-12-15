@@ -10,6 +10,9 @@ on:
       - main
   workflow_dispatch:
 
+# Least privilege by default; the attestation job below requests the extra
+# scopes it needs. See the secure use reference:
+# https://docs.github.com/en/actions/reference/security/secure-use
 permissions:
   contents: read
 
@@ -24,12 +27,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Do not leave the GITHUB_TOKEN in .git/config for later steps.
           persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -56,3 +60,57 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # Attestations need an OIDC token, which fork PRs cannot obtain. Build
+      # once here and hand the exact bytes to the attestation job.
+      - name: Generate SBOM
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: npm sbom --sbom-format=cyclonedx > sbom.cdx.json
+
+      - name: Upload build outputs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-build
+          path: |
+            main.js
+            manifest.json
+            styles.css
+            sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    name: Attest build provenance
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # No checkout: the artifact is the verified output of the verify job, and
+      # attesting the downloaded bytes ties the attestation to that build.
+      - name: Download build outputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-build
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+
+      - name: Attest SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+          sbom-path: sbom.cdx.json
