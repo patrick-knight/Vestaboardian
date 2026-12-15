@@ -61,12 +61,15 @@ jobs:
       - name: Test
         run: npm test
 
+      # `npm sbom` fails on an invalid dependency tree (e.g. a dependency
+      # outside a transitive peer range), so running it on every PR catches
+      # trees that would break the release before they land on main.
+      - name: Generate SBOM
+        run: npm sbom --sbom-format=cyclonedx > sbom.cdx.json
+
       # Attestations need an OIDC token, which fork PRs cannot obtain. Run on
       # main pushes and on manual dispatches so the attestation path can be
       # exercised before merging.
-      - name: Generate SBOM
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-        run: npm sbom --sbom-format=cyclonedx > sbom.cdx.json
 
       - name: Upload build outputs
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
