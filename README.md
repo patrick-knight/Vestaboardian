@@ -25,14 +25,14 @@ in your note.
 
 ## Status
 
-**Beta.** The plugin builds cleanly and its logic is covered by 74 unit tests,
+**Beta.** The plugin builds cleanly and its logic is covered by unit tests,
 but it has had limited testing inside a running Obsidian instance and against
 physical boards. Please report issues on this repo. Desktop only for now.
 
 ## Requirements
 
 - A Vestaboard (Flagship or Note) that is paired and online.
-- Obsidian 1.5.0 or newer (desktop).
+- Obsidian 1.13.0 or newer (desktop).
 - An API key for at least one transport — see
   [Getting your API keys](#getting-your-api-keys) below.
 
@@ -100,9 +100,33 @@ requires a one-time enablement:
    **Local host** setting first.
 
 > **Token storage note:** the plugin stores your keys in plaintext in this
-> vault's `.obsidian/plugins/vestaboardian/data.json`. They stay in your vault
-> and are never sent anywhere except to Vestaboard's API (Cloud) or your board
-> (Local). Keep this in mind if you sync or share your vault.
+> vault's `.obsidian/plugins/vestaboardian/data.json`. See
+> [Network requests](#network-requests) for exactly when they are sent.
+
+## Network requests
+
+The plugin makes only the requests needed to talk to your board. It has no
+telemetry, analytics, or third-party services.
+
+| Request | When it runs | Destination | Data sent |
+| --- | --- | --- | --- |
+| Send message (Cloud) | When you confirm a send using the Cloud transport | `https://rw.vestaboard.com/` | The message grid and your Cloud Read/Write key |
+| Read current message (Cloud) | Only while polling is enabled | `https://rw.vestaboard.com/` | Your Cloud Read/Write key |
+| Send message (Local) | When you confirm a send using the Local transport | `http://<local host>:7000/local-api/message` | The message grid and your Local API key |
+| Read current message (Local) | Only while polling is enabled | `http://<local host>:7000/local-api/message` | Your Local API key |
+| Enable Local API | When you press **Enable** in settings | `http://<local host>:7000/local-api/enablement` | Your Local API enablement token |
+
+- Requests go only to Vestaboard's Read/Write API or directly to the board on
+  your local network. Nothing is sent anywhere else.
+- Sends and reads are the only way to update the board and to notice when a
+  message has been replaced; the enablement request exchanges a one-time token
+  for the Local API key.
+- Polling is off by default. When enabled, the plugin reads the board once per
+  poll interval (minimum 15 seconds).
+- API keys and the enablement token are stored in plaintext in
+  `.obsidian/plugins/vestaboardian/data.json`. They stay in your vault and are
+  sent only with the requests listed above. Keep this in mind if you sync or
+  share your vault.
 
 ## Configuring the plugin
 

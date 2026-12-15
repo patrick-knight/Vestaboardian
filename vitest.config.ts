@@ -7,4 +7,7 @@ export default defineConfig({
       obsidian: fileURLToPath(new URL("./tests/_stubs/obsidian.ts", import.meta.url)),
     },
   },
+  test: {
+    setupFiles: ["./tests/_setup/domHelpers.ts"],
+  },
 });

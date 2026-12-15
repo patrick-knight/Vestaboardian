@@ -28,20 +28,11 @@ export default tseslint.config(
     },
   },
   {
-    // tileGrid renders through parent.ownerDocument (popout-safe) but uses
-    // bare createElement so the pure renderer stays unit-testable in jsdom,
-    // where Obsidian's createDiv/createEl DOM augmentations don't exist.
-    files: ["src/obsidian/tileGrid.ts", "tests/**/*.ts"],
+    // Test scaffolding builds plain DOM nodes; the plugin's own DOM code uses
+    // Obsidian's createEl helpers.
+    files: ["tests/**/*.ts"],
     rules: {
       "obsidianmd/prefer-create-el": "off",
-    },
-  },
-  {
-    // The declarative settings API (getSettingDefinitions) requires Obsidian
-    // 1.13+; we declare minAppVersion 1.7.2. Revisit when bumping it.
-    files: ["src/obsidian/settings.ts"],
-    rules: {
-      "obsidianmd/settings-tab/prefer-setting-definitions": "off",
     },
   },
   {
