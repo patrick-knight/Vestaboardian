@@ -20,6 +20,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # typescript-eslint 8.x supports TypeScript <6.1.0, so TypeScript 7
+      # updates cannot pass `npm ci`. Upgrade TypeScript majors manually once
+      # the toolchain supports them.
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
     commit-message:
       prefix: "chore"
     groups:
