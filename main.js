@@ -287,119 +287,209 @@ var DEFAULT_SETTINGS = {
 function floorPollInterval(sec) {
   return Math.max(MIN_POLL_SEC, Math.floor(sec));
 }
+var DEBOUNCED_KEYS = /* @__PURE__ */ new Set([
+  "cloudKey",
+  "localHost",
+  "localKey",
+  "marker",
+  "pollingIntervalSec",
+  "dateFormat"
+]);
+var TRIMMED_KEYS = /* @__PURE__ */ new Set(["cloudKey", "localHost", "localKey"]);
+function normalizeControlValue(key, value) {
+  if (key === "marker") {
+    const marker = String(value).trim();
+    return marker || DEFAULT_SETTINGS.marker;
+  }
+  if (key === "pollingIntervalSec") {
+    return floorPollInterval(Number(value) || MIN_POLL_SEC);
+  }
+  if (TRIMMED_KEYS.has(key)) return String(value).trim();
+  return value;
+}
 var VestaboardianSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, host) {
     super(app, host);
     this.host = host;
+    this.saveDebounced = (0, import_obsidian.debounce)(() => void this.host.saveSettings(), 400, true);
+    this.localKeyInput = null;
   }
-  display() {
-    const { containerEl } = this;
-    containerEl.empty();
-    const s = this.host.settings;
-    const saveDebounced = (0, import_obsidian.debounce)(() => void this.host.saveSettings(), 400, true);
-    const saveAndRefreshDebounced = (0, import_obsidian.debounce)(() => {
-      void this.host.saveSettings();
-      this.host.refreshPreviews();
-    }, 400, true);
-    const saveAndRestartPollingDebounced = (0, import_obsidian.debounce)(() => {
-      void this.host.saveSettings();
-      this.host.restartPolling();
-    }, 400, true);
-    new import_obsidian.Setting(containerEl).setName("Device").addDropdown(
-      (d) => d.addOption("flagship", "Flagship (6\xD722)").addOption("note", "Note (3\xD715)").setValue(s.device).onChange(async (v) => {
-        s.device = v;
-        await this.host.saveSettings();
-        this.host.refreshPreviews();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Default transport").addDropdown(
-      (d) => d.addOption("cloud", "Cloud (Read/Write API)").addOption("local", "Local (LAN API)").setValue(s.defaultTransport).onChange(async (v) => {
-        s.defaultTransport = v;
-        await this.host.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Cloud Read/Write key").addText((t) => {
-      t.inputEl.type = "password";
-      t.setValue(s.cloudKey).onChange((v) => {
-        s.cloudKey = v.trim();
-        saveDebounced();
-      });
-    });
-    new import_obsidian.Setting(containerEl).setName("Local host").addText(
-      (t) => t.setValue(s.localHost).onChange((v) => {
-        s.localHost = v.trim();
-        saveDebounced();
-      })
-    );
-    let localKeyInput = null;
-    new import_obsidian.Setting(containerEl).setName("Local API key").addText((t) => {
-      localKeyInput = t;
-      t.inputEl.type = "password";
-      t.setValue(s.localKey).onChange((v) => {
-        s.localKey = v.trim();
-        saveDebounced();
-      });
-    });
-    let enablementToken = "";
-    new import_obsidian.Setting(containerEl).setName("Enable Local API").setDesc(
-      "Paste the enablement token from vestaboard.com/local-api and press Enable; the permanent key is fetched from the board and stored above."
-    ).addText((t) => {
-      t.setPlaceholder("Enablement token");
-      t.inputEl.type = "password";
-      t.onChange((v) => {
-        enablementToken = v.trim();
-      });
-    }).addButton(
-      (b) => b.setButtonText("Enable").onClick(async () => {
-        if (!enablementToken) {
-          new import_obsidian.Notice("Vestaboardian: paste the enablement token first.");
-          return;
+  // Obsidian 1.13+ renders and indexes these definitions declaratively, so
+  // every setting is discoverable from the global settings search.
+  getSettingDefinitions() {
+    return [
+      {
+        name: "Device",
+        desc: "Board model. Controls grid size, validation, and preview.",
+        control: {
+          type: "dropdown",
+          key: "device",
+          defaultValue: DEFAULT_SETTINGS.device,
+          options: { flagship: "Flagship (6\xD722)", note: "Note (3\xD715)" }
         }
-        try {
-          await this.host.enableLocalApi(enablementToken);
-          new import_obsidian.Notice("Local API enabled \u2014 key saved.");
-          localKeyInput == null ? void 0 : localKeyInput.setValue(s.localKey);
-        } catch (e) {
-          new import_obsidian.Notice("Local API enablement failed: " + e.message);
+      },
+      {
+        name: "Default transport",
+        desc: "Which API the send command and ribbon button use.",
+        control: {
+          type: "dropdown",
+          key: "defaultTransport",
+          defaultValue: DEFAULT_SETTINGS.defaultTransport,
+          options: { cloud: "Cloud (Read/Write API)", local: "Local (LAN API)" }
         }
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Message marker heading").addText(
-      (t) => t.setValue(s.marker).onChange((v) => {
-        s.marker = v.trim() || "## Vestaboard";
-        saveAndRefreshDebounced();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Auto-fix by default").addToggle(
-      (t) => t.setValue(s.autofixDefault).onChange(async (v) => {
-        s.autofixDefault = v;
-        await this.host.saveSettings();
+      },
+      {
+        name: "Cloud Read/Write key",
+        desc: "From the Developer section of the Vestaboard web app or the mobile app's API tokens.",
+        render: (setting) => {
+          setting.addText((t) => {
+            t.inputEl.type = "password";
+            t.setValue(this.host.settings.cloudKey);
+            t.onChange((v) => void this.setControlValue("cloudKey", v.trim()));
+          });
+        }
+      },
+      {
+        name: "Local host",
+        desc: "Hostname or IP address of the board on your local network.",
+        control: {
+          type: "text",
+          key: "localHost",
+          defaultValue: DEFAULT_SETTINGS.localHost,
+          placeholder: DEFAULT_SETTINGS.localHost
+        }
+      },
+      {
+        name: "Local API key",
+        desc: "Permanent key returned by the Local API enablement request.",
+        render: (setting) => {
+          setting.addText((t) => {
+            this.localKeyInput = t;
+            t.inputEl.type = "password";
+            t.setValue(this.host.settings.localKey);
+            t.onChange((v) => void this.setControlValue("localKey", v.trim()));
+          });
+        }
+      },
+      {
+        name: "Enable Local API",
+        desc: "Paste the enablement token from vestaboard.com/local-api and press Enable. The permanent key is fetched from the board and stored above.",
+        render: (setting) => {
+          let enablementToken = "";
+          setting.addText((t) => {
+            t.setPlaceholder("Enablement token");
+            t.inputEl.type = "password";
+            t.onChange((v) => {
+              enablementToken = v.trim();
+            });
+          });
+          setting.addButton(
+            (b) => b.setButtonText("Enable").onClick(async () => {
+              var _a;
+              if (!enablementToken) {
+                new import_obsidian.Notice("Vestaboardian: paste the enablement token first.");
+                return;
+              }
+              try {
+                await this.host.enableLocalApi(enablementToken);
+                new import_obsidian.Notice("Local API enabled \u2014 key saved.");
+                (_a = this.localKeyInput) == null ? void 0 : _a.setValue(this.host.settings.localKey);
+              } catch (e) {
+                new import_obsidian.Notice("Local API enablement failed: " + e.message);
+              }
+            })
+          );
+        }
+      },
+      {
+        name: "Message marker heading",
+        desc: "Heading the plugin looks for in a note to find your message.",
+        control: {
+          type: "text",
+          key: "marker",
+          defaultValue: DEFAULT_SETTINGS.marker,
+          placeholder: DEFAULT_SETTINGS.marker
+        }
+      },
+      {
+        name: "Auto-fix by default",
+        desc: "Normalize invalid messages instead of blocking the send: drop unsupported characters, truncate over-wide rows, and trim extra rows.",
+        control: {
+          type: "toggle",
+          key: "autofixDefault",
+          defaultValue: DEFAULT_SETTINGS.autofixDefault
+        }
+      },
+      {
+        name: "Poll the board for exit times",
+        desc: "Periodically read the board and clear the plugin's live state if the board was changed elsewhere.",
+        control: {
+          type: "toggle",
+          key: "pollingEnabled",
+          defaultValue: DEFAULT_SETTINGS.pollingEnabled
+        }
+      },
+      {
+        name: "Poll interval",
+        desc: `Seconds between polls. Minimum ${MIN_POLL_SEC}.`,
+        control: {
+          type: "number",
+          key: "pollingIntervalSec",
+          defaultValue: DEFAULT_SETTINGS.pollingIntervalSec,
+          min: MIN_POLL_SEC,
+          step: 1,
+          validate: (value) => {
+            const sec = Number(value);
+            if (!Number.isFinite(sec) || sec < MIN_POLL_SEC) {
+              return `Use ${MIN_POLL_SEC} seconds or more.`;
+            }
+            return;
+          }
+        }
+      },
+      {
+        name: "History date format",
+        desc: "Timestamp format for history rows. Tokens: YYYY, MM, DD, HH, mm.",
+        control: {
+          type: "text",
+          key: "dateFormat",
+          defaultValue: DEFAULT_SETTINGS.dateFormat,
+          placeholder: DEFAULT_SETTINGS.dateFormat,
+          validate: (value) => value.trim() ? void 0 : "Enter a date format."
+        }
+      },
+      {
+        name: "Data storage",
+        desc: "API tokens are stored in plaintext in this vault's data.json. Network requests go only to Vestaboard's Read/Write API or your board's Local API."
+      }
+    ];
+  }
+  getControlValue(key) {
+    return this.host.settings[key];
+  }
+  async setControlValue(key, value) {
+    const settings = this.host.settings;
+    settings[key] = normalizeControlValue(key, value);
+    switch (key) {
+      case "device":
+      case "marker":
+      case "autofixDefault":
         this.host.refreshPreviews();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Poll the board for exit times").addToggle(
-      (t) => t.setValue(s.pollingEnabled).onChange(async (v) => {
-        s.pollingEnabled = v;
-        await this.host.saveSettings();
+        break;
+      case "pollingEnabled":
+      case "pollingIntervalSec":
         this.host.restartPolling();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName(`Poll interval (seconds, min ${MIN_POLL_SEC})`).addText(
-      (t) => t.setValue(String(s.pollingIntervalSec)).onChange((v) => {
-        s.pollingIntervalSec = floorPollInterval(Number(v) || MIN_POLL_SEC);
-        saveAndRestartPollingDebounced();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("History date format").addText(
-      (t) => t.setValue(s.dateFormat).onChange((v) => {
-        s.dateFormat = v;
-        saveDebounced();
-      })
-    );
-    containerEl.createEl("p", {
-      text: "API tokens are stored in plaintext in this vault's data.json.",
-      cls: "setting-item-description"
-    });
+        break;
+    }
+    if (DEBOUNCED_KEYS.has(key)) {
+      this.saveDebounced();
+      return;
+    }
+    await this.host.saveSettings();
+  }
+  hide() {
+    this.saveDebounced.run();
+    super.hide();
   }
 };
 
@@ -611,19 +701,15 @@ var import_obsidian2 = require("obsidian");
 
 // src/obsidian/tileGrid.ts
 function renderTileGrid(parent, model, device) {
-  const grid = parent.ownerDocument.createElement("div");
-  grid.className = "vb-grid";
+  const grid = parent.createDiv({ cls: "vb-grid" });
   grid.style.setProperty("--vb-cols", String(device.cols));
   for (const row of model) {
     for (const t of row) {
-      const tile2 = parent.ownerDocument.createElement("div");
-      tile2.className = "vb-tile";
+      const tile2 = grid.createDiv({ cls: "vb-tile" });
       if (t.colorName) tile2.setAttribute("data-color", t.colorName);
       tile2.textContent = t.glyph;
-      grid.appendChild(tile2);
     }
   }
-  parent.appendChild(grid);
   return grid;
 }
 

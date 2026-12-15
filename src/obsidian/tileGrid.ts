@@ -6,19 +6,17 @@ export function renderTileGrid(
   model: RenderModel,
   device: Device,
 ): HTMLElement {
-  const grid = parent.ownerDocument.createElement("div");
-  grid.className = "vb-grid";
+  // createDiv() uses the parent's ownerDocument, so the grid and tiles stay in
+  // the correct document in popout windows.
+  const grid = parent.createDiv({ cls: "vb-grid" });
   grid.style.setProperty("--vb-cols", String(device.cols));
 
   for (const row of model) {
     for (const t of row) {
-      const tile = parent.ownerDocument.createElement("div");
-      tile.className = "vb-tile";
+      const tile = grid.createDiv({ cls: "vb-tile" });
       if (t.colorName) tile.setAttribute("data-color", t.colorName);
       tile.textContent = t.glyph;
-      grid.appendChild(tile);
     }
   }
-  parent.appendChild(grid);
   return grid;
 }
