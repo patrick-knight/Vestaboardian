@@ -61,14 +61,15 @@ jobs:
       - name: Test
         run: npm test
 
-      # Attestations need an OIDC token, which fork PRs cannot obtain. Build
-      # once here and hand the exact bytes to the attestation job.
+      # Attestations need an OIDC token, which fork PRs cannot obtain. Run on
+      # main pushes and on manual dispatches so the attestation path can be
+      # exercised before merging.
       - name: Generate SBOM
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: npm sbom --sbom-format=cyclonedx > sbom.cdx.json
 
       - name: Upload build outputs
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugin-build
@@ -83,7 +84,7 @@ jobs:
   attest:
     name: Attest build provenance
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
