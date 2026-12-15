@@ -25,6 +25,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -42,8 +43,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify registry signatures
+        run: npm audit signatures
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
       - name: Build
         run: npm run build
+
+      - name: Check committed bundle is current
+        run: git diff --exit-code -- main.js
 
       - name: Lint
         run: npm run lint
@@ -73,6 +83,26 @@ jobs:
             echo "New version $VERSION detected - tagging and releasing."
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Verify release metadata
+        if: steps.plan.outputs.release == 'true'
+        run: |
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const versions = JSON.parse(fs.readFileSync("versions.json", "utf8"));
+          if (pkg.version !== manifest.version) {
+            throw new Error(
+              `package.json ${pkg.version} does not match manifest.json ${manifest.version}`,
+            );
+          }
+          if (versions[manifest.version] !== manifest.minAppVersion) {
+            throw new Error(
+              `versions.json must map ${manifest.version} to ${manifest.minAppVersion} (found ${versions[manifest.version] ?? "nothing"})`,
+            );
+          }
+          NODE
 
       - name: Tag the new version
         if: steps.plan.outputs.release == 'true' && github.ref_type == 'branch'
