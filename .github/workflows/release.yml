@@ -63,6 +63,8 @@ jobs:
 
       - name: Decide whether this run releases
         id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./manifest.json').version")
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -76,8 +78,10 @@ jobs:
               exit 1
             fi
             echo "release=true" >> "$GITHUB_OUTPUT"
-          elif git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
-            echo "Version $VERSION is already tagged - CI only, nothing to release."
+          # Gate on the published release, not the tag. A failed run after the
+          # tag was pushed must be able to finish the release on a re-run.
+          elif gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Version $VERSION is already released - CI only, nothing to release."
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
             echo "New version $VERSION detected - tagging and releasing."
@@ -104,14 +108,6 @@ jobs:
           }
           NODE
 
-      - name: Tag the new version
-        if: steps.plan.outputs.release == 'true' && github.ref_type == 'branch'
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-        run: |
-          git tag "$VERSION"
-          git push origin "refs/tags/$VERSION"
-
       - name: Generate SBOM
         if: steps.plan.outputs.release == 'true'
         run: npm sbom --sbom-format=cyclonedx > sbom.cdx.json
@@ -134,6 +130,32 @@ jobs:
             manifest.json
             styles.css
           sbom-path: sbom.cdx.json
+
+      # Tag only once everything else has succeeded, so a failure cannot leave
+      # a tag behind that makes a later run look "already released".
+      - name: Tag the new version
+        if: steps.plan.outputs.release == 'true' && github.ref_type == 'branch'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            if [ "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$(git rev-parse HEAD)" ]; then
+              echo "Tag $VERSION already exists at HEAD."
+            else
+              # A previous run may have tagged before failing. That is fine to
+              # finish as long as the tag marks the same version; a tag on a
+              # different version's commit means something is wrong.
+              TAGGED_VERSION=$(git show "refs/tags/$VERSION":manifest.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+              if [ "$TAGGED_VERSION" != "$VERSION" ]; then
+                echo "Tag $VERSION points at a commit whose manifest version is $TAGGED_VERSION, not $VERSION; refusing to release it." >&2
+                exit 1
+              fi
+              echo "Tag $VERSION already exists at the $VERSION release commit; reusing it."
+            fi
+          else
+            git tag "$VERSION"
+            git push origin "refs/tags/$VERSION"
+          fi
 
       - name: Create GitHub release
         if: steps.plan.outputs.release == 'true'
