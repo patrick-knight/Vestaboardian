@@ -10,7 +10,9 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "allowJs": true,
-    "noEmit": true
+    "noEmit": true,
+    // TypeScript 7 no longer includes every @types package by default.
+    "types": ["node"]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

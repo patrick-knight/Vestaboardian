@@ -10,7 +10,9 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: true,
+        projectService: {
+          EXPERIMENTAL_backend: "tsgo",
+        },
         tsconfigRootDir: import.meta.dirname,
       },
     },
