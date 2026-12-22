@@ -25,11 +25,11 @@
     "jsdom": "^31.2.0",
     "obsidian": "^1.16.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "8.76.1-alpha.3",
+    "typescript-eslint": "8.76.1-alpha.18",
     "vitest": "^5.1.2"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
-    "typescript-eslint": "8.76.1-alpha.3"
+    "typescript-eslint": "8.76.1-alpha.18"
   }
 }
